@@ -39,19 +39,24 @@ assert.equal(
   '<span class="hl-pp">  #define E 5</span>',
 );
 
-// Brainfuck: one span per command, other bytes passed through.
+// Brainfuck: one span per command run, other bytes passed through.
 assert.equal(
   highlightBf("+<>[]., \n"),
   '<span class="tk-cell">+</span>' +
-    '<span class="tk-move">&lt;</span>' +
-    '<span class="tk-move">&gt;</span>' +
-    '<span class="tk-loop">[</span>' +
-    '<span class="tk-loop">]</span>' +
-    '<span class="tk-io">.</span>' +
-    '<span class="tk-io">,</span> \n',
+    '<span class="tk-move">&lt;&gt;</span>' +
+    '<span class="tk-loop">[]</span>' +
+    '<span class="tk-io">.,</span> \n',
 );
-// Oversized programs refuse (caller falls back to plain text).
-assert.equal(highlightBf("++", 2).includes("tk-cell"), true);
-assert.equal(highlightBf("+++", 2), null);
+assert.equal(
+  highlightBf("+++>>-- \n++"),
+  '<span class="tk-cell">+++</span>' +
+    '<span class="tk-move">&gt;&gt;</span>' +
+    '<span class="tk-cell">--</span> \n' +
+    '<span class="tk-cell">++</span>',
+);
+// Oversized programs refuse (caller falls back to plain text);
+// the budget counts spans, so long runs cost one.
+assert.equal(highlightBf("+++>>>", 2).includes("tk-cell"), true);
+assert.equal(highlightBf("+++>>>", 1), null);
 
 console.log("highlight smoke: all assertions passed");

@@ -723,19 +723,19 @@ input[type="range"]::-moz-range-thumb {
   line-height: 1.5;
 }
 
-.viz-code .tk-move {
+.tk-move {
   color: var(--cyan);
 }
 
-.viz-code .tk-cell {
+.tk-cell {
   color: var(--accent);
 }
 
-.viz-code .tk-io {
+.tk-io {
   color: var(--amber);
 }
 
-.viz-code .tk-loop {
+.tk-loop {
   color: var(--magenta);
 }
 

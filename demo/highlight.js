@@ -94,21 +94,38 @@ const BF_CLASS = {
   "]": "tk-loop",
 };
 
-// Colors each command; other bytes (pretty-mode whitespace)
-// pass through escaped. Returns null past `maxSpans` commands so
-// the caller can fall back to plain text instead of building a
-// million-span DOM for huge generated programs.
+// Colors each command run (consecutive same-class commands share
+// one span); other bytes (pretty-mode whitespace) pass through
+// escaped. Returns null past `maxSpans` spans so the caller can
+// fall back to plain text instead of building a million-span DOM
+// for huge generated programs.
 export function highlightBf(src, maxSpans = 50000) {
-  let count = 0;
-  for (const ch of src) {
-    if (BF_CLASS[ch] && ++count > maxSpans) return null;
-  }
-  let html = "";
+  let spans = 0;
+  let prev = "";
   for (const ch of src) {
     const cls = BF_CLASS[ch];
-    html += cls
-      ? `<span class="${cls}">${escapeHtml(ch)}</span>`
-      : escapeHtml(ch);
+    if (cls && cls !== prev && ++spans > maxSpans) return null;
+    prev = cls || "";
   }
+  let html = "";
+  let open = "";
+  const close = () => {
+    if (open) {
+      html += "</span>";
+      open = "";
+    }
+  };
+  for (const ch of src) {
+    const cls = BF_CLASS[ch];
+    if (cls !== open) {
+      close();
+      if (cls) {
+        html += `<span class="${cls}">`;
+        open = cls;
+      }
+    }
+    html += escapeHtml(ch);
+  }
+  close();
   return html;
 }
