@@ -3,50 +3,114 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b0e14">
+<meta name="description" content="Transpile a C subset to Brainfuck and run it, entirely in the browser.">
 <title>c2bf — C to Brainfuck, in the browser</title>
-<style>
-  body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2em auto; padding: 0 1em; }
-  textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; }
-  pre { background: #f4f4f4; padding: 1em; white-space: pre-wrap; word-break: break-all; }
-  .error { color: #a00; }
-</style>
+<link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-<h1>C to Brainfuck</h1>
-<p>Transpile a C subset to Brainfuck and run it, entirely in the
-browser (WebAssembly build of the same Rust core as the CLI).
-See the <a href="https://github.com/nbozidarevic/c2bf">repo</a> for
-what the subset accepts.</p>
+<header class="site-header reveal" style="--d: 0s">
+  <div class="wrap header-inner">
+    <a class="brand" href="https://github.com/nbozidarevic/c2bf"><span class="prompt">&gt;_</span> c2bf<span class="cursor" aria-hidden="true"></span></a>
+    <nav class="header-nav">
+      <a href="https://github.com/nbozidarevic/c2bf">Repository</a>
+      <span id="status" class="status-pill" data-state="loading" role="status"><span class="dot" aria-hidden="true"></span><span id="status-text">Loading WebAssembly…</span></span>
+    </nav>
+  </div>
+</header>
 
-<label>Sample
-<select id="sample">
-<option value="arithmetic">Arithmetic</option>
-<option value="loop">Loop + scanf</option>
-<option value="strings">Strings</option>
-<option value="functions">Functions</option>
-<option value="pointers">Pointers</option>
-<option value="braced">Braced initializers</option>
-<option value="formats">I/O formats</option>
-</select></label>
-</p>
-<p>
-<label>C source<br>
-<textarea id="src" rows="8">int main() {
-  printf("%d\n", 6 * 7);
-}
-</textarea></label>
-<p>
-<button id="compile" type="button">Transpile</button>
-<button id="run" type="button">Transpile &amp; run</button>
-</p>
-<label>Program input (for <code>scanf</code>)<br>
-<textarea id="input" rows="2"></textarea></label>
+<main class="wrap">
+  <section class="hero reveal" style="--d: 0.05s">
+    <h1>C to Brainfuck, <span class="accent">live in your browser</span></h1>
+    <p class="lede">Transpile a C subset to Brainfuck and run it, entirely in
+    the browser — a WebAssembly build of the same Rust core as the CLI.
+    Then animate the execution instruction by instruction below. See the
+    <a href="https://github.com/nbozidarevic/c2bf">repo</a> for what the
+    subset accepts.</p>
+    <ul class="chips">
+      <li>runs fully client-side</li>
+      <li>7 sample programs</li>
+      <li>animated execution</li>
+    </ul>
+  </section>
 
-<h2>Brainfuck</h2>
-<pre id="bf">(nothing transpiled yet)</pre>
-<h2>Output</h2>
-<pre id="out">(nothing run yet)</pre>
-<p id="status">Loading WebAssembly…</p>
+  <section class="grid">
+    <article class="card reveal" style="--d: 0.1s" aria-label="C source">
+      <div class="card-head">
+        <h2>C source</h2>
+        <label>Sample
+        <select id="sample">
+          <option value="arithmetic">Arithmetic</option>
+          <option value="loop">Loop + scanf</option>
+          <option value="strings">Strings</option>
+          <option value="functions">Functions</option>
+          <option value="pointers">Pointers</option>
+          <option value="braced">Braced initializers</option>
+          <option value="formats">I/O formats</option>
+        </select></label>
+      </div>
+      <label class="field"><span>Source</span>
+      <textarea id="src" rows="10" spellcheck="false"></textarea></label>
+      <label class="field"><span>Program input (for <code>scanf</code>)</span>
+      <textarea id="input" rows="2" spellcheck="false"></textarea></label>
+      <div class="btn-row">
+        <button id="compile" class="btn btn-ghost" type="button">Transpile</button>
+        <button id="run" class="btn btn-primary" type="button">Transpile &amp; run</button>
+      </div>
+    </article>
+
+    <article class="card reveal" style="--d: 0.15s" aria-label="Brainfuck and output">
+      <div class="card-head">
+        <h2>Brainfuck</h2>
+        <div class="seg" role="group" aria-label="Brainfuck formatting">
+          <button id="fmt-raw" type="button" aria-pressed="true">Raw</button>
+          <button id="fmt-pretty" type="button" aria-pressed="false">Pretty</button>
+        </div>
+        <button id="copy-bf" class="mini-btn" type="button">Copy</button>
+      </div>
+      <pre id="bf" class="output">(nothing transpiled yet)</pre>
+      <div id="bf-meta" class="meta-line"></div>
+      <h3>Output</h3>
+      <pre id="out" class="output">(nothing run yet)</pre>
+    </article>
+  </section>
+
+  <section class="card viz reveal" style="--d: 0.2s" aria-label="Execution visualizer">
+    <div class="card-head">
+      <h2>Execution visualizer</h2>
+      <span id="viz-state" class="viz-state" data-tone="idle">idle</span>
+    </div>
+    <p class="hint">Animate the transpiled program: the current instruction
+    lights up as the tape updates beneath it. Big programs show a sliding
+    window around the program counter. The <code>run</code> above stays the
+    authoritative output; this mirrors it step by step.</p>
+    <div class="viz-controls">
+      <button id="viz-play" class="btn btn-primary" type="button">Animate</button>
+      <button id="viz-step" class="btn btn-ghost" type="button">Step</button>
+      <button id="viz-reset" class="btn btn-ghost" type="button">Reset</button>
+      <label class="speed">Speed
+        <input id="viz-speed" type="range" min="0" max="1000" value="620">
+        <output id="viz-speed-label" for="viz-speed"></output>
+      </label>
+    </div>
+    <div id="viz-stats" class="viz-stats"></div>
+    <div class="viz-code-wrap" id="viz-code-wrap" data-playing="false">
+      <div id="viz-pos" class="viz-pos"></div>
+      <div id="viz-code" class="viz-code"><span class="placeholder">Transpile a program, then press Animate.</span></div>
+    </div>
+    <h3>Tape</h3>
+    <div id="viz-tape" class="tape" aria-live="off"></div>
+    <h3>Output</h3>
+    <pre id="viz-out" class="output">(no animation yet)</pre>
+  </section>
+</main>
+
+<footer class="site-footer reveal" style="--d: 0.25s">
+  <div class="wrap">
+    <span>c2bf — a C subset, transpiled to Brainfuck.</span>
+    <span>Semantics: <a href="https://github.com/nbozidarevic/c2bf/blob/master/docs/semantics.md">docs/semantics.md</a></span>
+  </div>
+</footer>
 
 <script type="module" src="./demo.js"></script>
 </body>

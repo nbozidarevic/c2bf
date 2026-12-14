@@ -39,7 +39,16 @@ wasm-pack build rs/wasm --target nodejs --out-dir /tmp/c2bf-node-pkg
 node rs/wasm/smoke.cjs /tmp/c2bf-node-pkg
 ```
 
-Both builds and the smoke test run in the `wasm` CI job.
+Stepper parity test (no build needed: it imports the demo page's
+pure-JS stepper and checks it against the Rust runner's unit
+cases, every `tests/run` fixture, and one transpiled-scale
+golden program):
+
+```
+node rs/wasm/stepper-smoke.mjs
+```
+
+Both builds and both smoke tests run in the `wasm` CI job.
 
 ## Build stability
 

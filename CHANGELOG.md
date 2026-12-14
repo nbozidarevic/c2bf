@@ -15,6 +15,16 @@ the top, matching tag `v0.7.0`. Entries below are grouped by
 the roadmap phases that produced them. See `docs/versioning.md`
 for when and how versions change.
 
+## Unreleased
+
+- Demo site: dark terminal redesign (responsive cards, status
+  pill, raw/pretty Brainfuck toggle, copy button, Ctrl+Enter to
+  run) and an execution visualizer that animates the transpiled
+  program with instruction highlighting, a live tape window, and
+  streaming output. The animation runs on a pure-JS stepper
+  (`demo/bf-stepper.js`) whose semantics are pinned against the
+  Rust runner by `rs/wasm/stepper-smoke.mjs` (CI `wasm` job).
+
 ## v0.7.0
 
 - Language: the deferred function-pointer forms from

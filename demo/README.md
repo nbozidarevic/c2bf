@@ -19,5 +19,21 @@ strings, functions, pointers) from `demo.js`; the same programs
 are asserted in `rs/wasm/smoke.cjs`, which the `wasm` CI job runs
 against the Node build.
 
+Files: `index.html` (layout), `styles.css` (dark terminal theme),
+`demo.js` (WASM wiring: transpile, run, format toggle),
+`visualizer.js` (execution animation UI), `bf-stepper.js` (pure
+single-step Brainfuck machine, no DOM), `package.json`
+(`type: module` so Node can import the stepper for tests).
+
+The visualizer animates the transpiled program with a highlighted
+sliding code window (generated programs are far too large to
+render whole), a live tape strip, and streaming output. It runs
+on the JS stepper rather than the WASM core so it can pause
+after every instruction; the stepper mirrors `rs/src/runner.rs`
+semantics exactly (wrapping `u8` tape, EOF leaves the cell,
+non-commands ignored, verbatim bracket errors in execution
+order), pinned by `rs/wasm/stepper-smoke.mjs`, which the `wasm`
+CI job runs. The `run` button's WASM output stays authoritative.
+
 Run the smoke-tested behavior in Node instead with the `nodejs`
 target; see `rs/wasm/README.md`.

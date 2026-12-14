@@ -1,10 +1,23 @@
 // Demo wiring: load the wasm-pack `--target web` build from ./pkg/
-// and hook up the Transpile / Run buttons. No framework, no bundler.
-import init, { compile, run, version } from "./pkg/c2bf_wasm.js";
+// and hook up the Transpile / Run buttons plus the visualizer.
+// No framework, no bundler. The WASM import is dynamic so the page
+// still renders (with an error status) when the bundle is absent,
+// e.g. a local checkout without a `wasm-pack` build.
+import { createVisualizer } from "./visualizer.js";
 
 const srcEl = document.getElementById("src");
 const inputEl = document.getElementById("input");
 const sampleEl = document.getElementById("sample");
+const bfEl = document.getElementById("bf");
+const bfMetaEl = document.getElementById("bf-meta");
+const outEl = document.getElementById("out");
+const statusEl = document.getElementById("status");
+const statusTextEl = document.getElementById("status-text");
+const compileBtn = document.getElementById("compile");
+const runBtn = document.getElementById("run");
+const copyBtn = document.getElementById("copy-bf");
+const fmtRawBtn = document.getElementById("fmt-raw");
+const fmtPrettyBtn = document.getElementById("fmt-pretty");
 
 // Sample programs, one per supported feature area. The sources are
 // duplicated in rs/wasm/smoke.cjs, which asserts each one transpiles
@@ -42,66 +55,235 @@ const SAMPLES = {
   },
 };
 
+let wasm = null;
+let rawBf = "";
+let dirty = true;
+let pretty = false;
+
+const decoder = new TextDecoder();
+const fmtInt = (n) => n.toLocaleString("en-US");
+
+function setStatus(text, state) {
+  statusTextEl.textContent = text;
+  statusEl.dataset.state = state;
+}
+
+function showError(err) {
+  setStatus(`Error: ${err}`, "error");
+}
+
+function pop(el) {
+  el.classList.remove("pop");
+  void el.offsetWidth;
+  el.classList.add("pop");
+}
+
+function commandCount(bf) {
+  const match = bf.match(/[<>\+\-,\.\[\]]/g);
+  return match ? match.length : 0;
+}
+
+function renderBf() {
+  if (!rawBf) {
+    bfEl.textContent = "(nothing transpiled yet)";
+    bfMetaEl.textContent = "";
+    return;
+  }
+  const shown = pretty && wasm ? wasm.format_code(rawBf, false) : rawBf;
+  // Pretty output ends with a newline; raw does too. Trim one for display.
+  bfEl.textContent = shown.replace(/\n$/, "");
+  bfEl.classList.toggle("stale", dirty);
+  bfMetaEl.textContent = `${fmtInt(commandCount(rawBf))} commands · ${fmtInt(rawBf.length)} bytes${dirty ? " · edited, re-transpile" : ""}`;
+}
+
+function transpile() {
+  const bf = wasm.compile(srcEl.value);
+  rawBf = bf;
+  dirty = false;
+  renderBf();
+  pop(bfEl);
+  return bf;
+}
+
+function markDirty() {
+  dirty = true;
+  if (rawBf) renderBf();
+  viz.markStale();
+}
+
+// Visualizer -------------------------------------------------------
+
+const vizPlayBtn = document.getElementById("viz-play");
+const viz = createVisualizer({
+  wrap: document.getElementById("viz-code-wrap"),
+  state: document.getElementById("viz-state"),
+  code: document.getElementById("viz-code"),
+  pos: document.getElementById("viz-pos"),
+  tape: document.getElementById("viz-tape"),
+  out: document.getElementById("viz-out"),
+  stats: document.getElementById("viz-stats"),
+});
+
+viz.onStateChange(() => {
+  vizPlayBtn.textContent = viz.isPlaying() ? "Pause" : "Animate";
+});
+
+vizPlayBtn.addEventListener("click", () => {
+  if (!wasm) {
+    showError("WebAssembly not loaded");
+    return;
+  }
+  if (viz.isPlaying()) {
+    viz.pause();
+    return;
+  }
+  try {
+    if (!viz.hasProgram() || viz.isStale() || dirty) transpile();
+    if (viz.isStale() || !viz.hasProgram()) {
+      viz.load(rawBf, new TextEncoder().encode(inputEl.value));
+    } else if (viz.isFinished()) {
+      viz.reset();
+    }
+    viz.play();
+  } catch (err) {
+    showError(err);
+  }
+});
+
+document.getElementById("viz-step").addEventListener("click", () => {
+  if (!wasm) {
+    showError("WebAssembly not loaded");
+    return;
+  }
+  try {
+    if (!viz.hasProgram() || viz.isStale() || dirty) transpile();
+    if (viz.isStale() || !viz.hasProgram()) {
+      viz.load(rawBf, new TextEncoder().encode(inputEl.value));
+    }
+    viz.stepOnce();
+  } catch (err) {
+    showError(err);
+  }
+});
+
+document.getElementById("viz-reset").addEventListener("click", () => {
+  viz.reset();
+});
+
+// Log-scale speed: 1 step/s up to 200k steps/s.
+const speedEl = document.getElementById("viz-speed");
+const speedLabel = document.getElementById("viz-speed-label");
+const SPEED_MIN = Math.log(1);
+const SPEED_MAX = Math.log(200_000);
+
+function speedFromSlider() {
+  const t = Number(speedEl.value) / 1000;
+  return Math.round(Math.exp(SPEED_MIN + t * (SPEED_MAX - SPEED_MIN)));
+}
+
+function renderSpeed() {
+  const sps = speedFromSlider();
+  viz.setSpeed(sps);
+  speedLabel.textContent =
+    sps < 1000 ? `${sps} steps/s` : `${(sps / 1000).toFixed(1)}k steps/s`;
+}
+
+speedEl.addEventListener("input", renderSpeed);
+renderSpeed();
+
+// Editor events ----------------------------------------------------
+
 function loadSample() {
   const sample = SAMPLES[sampleEl.value];
   srcEl.value = sample.src;
   inputEl.value = sample.input;
-  bfEl.textContent = "(nothing transpiled yet)";
-  outEl.textContent = "(nothing run yet)";
+  markDirty();
 }
 
 sampleEl.addEventListener("change", loadSample);
-const bfEl = document.getElementById("bf");
-const outEl = document.getElementById("out");
-const statusEl = document.getElementById("status");
-const compileBtn = document.getElementById("compile");
-const runBtn = document.getElementById("run");
-
-loadSample();
-
-const decoder = new TextDecoder();
-
-function showError(err) {
-  statusEl.textContent = `Error: ${err}`;
-  statusEl.classList.add("error");
-}
-
-function transpile() {
-  const bf = compile(srcEl.value);
-  bfEl.textContent = bf;
-  statusEl.textContent = `Transpiled ok (c2bf ${version()}).`;
-  statusEl.classList.remove("error");
-  return bf;
-}
+srcEl.addEventListener("input", markDirty);
+inputEl.addEventListener("input", markDirty);
 
 compileBtn.addEventListener("click", () => {
+  if (!wasm) {
+    showError("WebAssembly not loaded");
+    return;
+  }
+  setStatus("Transpiling…", "working");
   try {
     transpile();
+    setStatus(`Transpiled ok (c2bf ${wasm.version()}).`, "ok");
   } catch (err) {
     showError(err);
   }
 });
 
 runBtn.addEventListener("click", () => {
+  if (!wasm) {
+    showError("WebAssembly not loaded");
+    return;
+  }
+  setStatus("Transpiling…", "working");
   try {
     const bf = transpile();
     const input = new TextEncoder().encode(inputEl.value);
-    const output = run(bf, input);
+    const output = wasm.run(bf, input);
     outEl.textContent = decoder.decode(output);
-    statusEl.textContent = `Ran ok (c2bf ${version()}).`;
-    statusEl.classList.remove("error");
+    pop(outEl);
+    setStatus(`Ran ok (c2bf ${wasm.version()}).`, "ok");
   } catch (err) {
     showError(err);
   }
 });
 
+// Ctrl/Cmd+Enter transpiles and runs from either textarea.
+for (const el of [srcEl, inputEl]) {
+  el.addEventListener("keydown", (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+      event.preventDefault();
+      runBtn.click();
+    }
+  });
+}
+
+fmtRawBtn.addEventListener("click", () => {
+  pretty = false;
+  fmtRawBtn.setAttribute("aria-pressed", "true");
+  fmtPrettyBtn.setAttribute("aria-pressed", "false");
+  renderBf();
+});
+
+fmtPrettyBtn.addEventListener("click", () => {
+  pretty = true;
+  fmtRawBtn.setAttribute("aria-pressed", "false");
+  fmtPrettyBtn.setAttribute("aria-pressed", "true");
+  renderBf();
+});
+
+copyBtn.addEventListener("click", async () => {
+  if (!rawBf) return;
+  try {
+    await navigator.clipboard.writeText(bfEl.textContent);
+    copyBtn.textContent = "Copied";
+  } catch {
+    copyBtn.textContent = "Copy failed";
+  }
+  setTimeout(() => {
+    copyBtn.textContent = "Copy";
+  }, 1200);
+});
+
+// Boot -------------------------------------------------------------
+
+loadSample();
 compileBtn.disabled = true;
 runBtn.disabled = true;
 try {
-  await init();
+  wasm = await import("./pkg/c2bf_wasm.js");
+  await wasm.default();
   compileBtn.disabled = false;
   runBtn.disabled = false;
-  statusEl.textContent = `Ready (c2bf ${version()}).`;
+  setStatus(`Ready (c2bf ${wasm.version()}).`, "ready");
 } catch (err) {
   showError(`failed to load WebAssembly: ${err}`);
 }
