@@ -13,6 +13,7 @@ const bfMetaEl = document.getElementById("bf-meta");
 const outEl = document.getElementById("out");
 const statusEl = document.getElementById("status");
 const statusTextEl = document.getElementById("status-text");
+const resultEl = document.getElementById("result");
 const compileBtn = document.getElementById("compile");
 const runBtn = document.getElementById("run");
 const copyBtn = document.getElementById("copy-bf");
@@ -68,8 +69,17 @@ function setStatus(text, state) {
   statusEl.dataset.state = state;
 }
 
+// Results land next to the buttons that produced them (the header
+// pill keeps a copy): green for success, red for failure.
+function setResult(text, tone) {
+  resultEl.textContent = text;
+  resultEl.dataset.tone = tone;
+}
+
 function showError(err) {
-  setStatus(`Error: ${err}`, "error");
+  const text = `Error: ${err}`;
+  setStatus(text, "error");
+  setResult(text, "error");
 }
 
 function pop(el) {
@@ -114,6 +124,9 @@ function markDirty() {
 // Visualizer -------------------------------------------------------
 
 const vizPlayBtn = document.getElementById("viz-play");
+const vizStepBtn = document.getElementById("viz-step");
+// Reset is pure JS and stays enabled; everything else needs WASM.
+const wasmGated = [compileBtn, runBtn, vizPlayBtn, vizStepBtn, fmtRawBtn, fmtPrettyBtn];
 const viz = createVisualizer({
   wrap: document.getElementById("viz-code-wrap"),
   state: document.getElementById("viz-state"),
@@ -150,7 +163,7 @@ vizPlayBtn.addEventListener("click", () => {
   }
 });
 
-document.getElementById("viz-step").addEventListener("click", () => {
+vizStepBtn.addEventListener("click", () => {
   if (!wasm) {
     showError("WebAssembly not loaded");
     return;
@@ -210,9 +223,12 @@ compileBtn.addEventListener("click", () => {
     return;
   }
   setStatus("Transpiling…", "working");
+  setResult("Transpiling…", "working");
   try {
     transpile();
-    setStatus(`Transpiled ok (c2bf ${wasm.version()}).`, "ok");
+    const text = `Transpiled ok (c2bf ${wasm.version()}).`;
+    setStatus(text, "ok");
+    setResult(text, "ok");
   } catch (err) {
     showError(err);
   }
@@ -224,13 +240,16 @@ runBtn.addEventListener("click", () => {
     return;
   }
   setStatus("Transpiling…", "working");
+  setResult("Transpiling…", "working");
   try {
     const bf = transpile();
     const input = new TextEncoder().encode(inputEl.value);
     const output = wasm.run(bf, input);
     outEl.textContent = decoder.decode(output);
     pop(outEl);
-    setStatus(`Ran ok (c2bf ${wasm.version()}).`, "ok");
+    const text = `Ran ok (c2bf ${wasm.version()}).`;
+    setStatus(text, "ok");
+    setResult(text, "ok");
   } catch (err) {
     showError(err);
   }
@@ -246,19 +265,19 @@ for (const el of [srcEl, inputEl]) {
   });
 }
 
-fmtRawBtn.addEventListener("click", () => {
-  pretty = false;
-  fmtRawBtn.setAttribute("aria-pressed", "true");
-  fmtPrettyBtn.setAttribute("aria-pressed", "false");
-  renderBf();
-});
+function setFormat(wantPretty) {
+  pretty = wantPretty;
+  fmtRawBtn.setAttribute("aria-pressed", String(!wantPretty));
+  fmtPrettyBtn.setAttribute("aria-pressed", String(wantPretty));
+  try {
+    renderBf();
+  } catch (err) {
+    showError(err);
+  }
+}
 
-fmtPrettyBtn.addEventListener("click", () => {
-  pretty = true;
-  fmtRawBtn.setAttribute("aria-pressed", "false");
-  fmtPrettyBtn.setAttribute("aria-pressed", "true");
-  renderBf();
-});
+fmtRawBtn.addEventListener("click", () => setFormat(false));
+fmtPrettyBtn.addEventListener("click", () => setFormat(true));
 
 copyBtn.addEventListener("click", async () => {
   if (!rawBf) return;
@@ -276,13 +295,11 @@ copyBtn.addEventListener("click", async () => {
 // Boot -------------------------------------------------------------
 
 loadSample();
-compileBtn.disabled = true;
-runBtn.disabled = true;
+for (const btn of wasmGated) btn.disabled = true;
 try {
   wasm = await import("./pkg/c2bf_wasm.js");
   await wasm.default();
-  compileBtn.disabled = false;
-  runBtn.disabled = false;
+  for (const btn of wasmGated) btn.disabled = false;
   setStatus(`Ready (c2bf ${wasm.version()}).`, "ready");
 } catch (err) {
   showError(`failed to load WebAssembly: ${err}`);

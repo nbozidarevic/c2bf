@@ -2,6 +2,7 @@
    stylesheet. Motion is subtle and honors reduced-motion. */
 
 :root {
+  color-scheme: dark;
   --bg: #0b0e14;
   --bg-soft: #10141d;
   --card: #141a26;
@@ -48,6 +49,19 @@ body {
   padding: 0 1.25rem;
 }
 
+a {
+  color: var(--cyan);
+  text-decoration: none;
+}
+
+a:visited {
+  color: #a5b4fc;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
 /* Header */
 
 .site-header {
@@ -76,6 +90,10 @@ body {
   display: flex;
   align-items: center;
   gap: 0.45rem;
+}
+
+.brand:visited {
+  color: var(--text);
 }
 
 .brand .prompt {
@@ -108,6 +126,10 @@ body {
 
 .header-nav a:hover {
   color: var(--text);
+}
+
+.header-nav a:visited {
+  color: var(--muted);
 }
 
 .status-pill {
@@ -369,6 +391,39 @@ select {
   background: transparent;
 }
 
+.result-line {
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  color: var(--faint);
+  border: 1px solid transparent;
+  border-radius: 10px;
+  margin-top: 0.7rem;
+  padding: 0.45rem 0.7rem;
+  min-height: 2.4em;
+}
+
+.result-line:empty::before {
+  content: "Results land here.";
+}
+
+.result-line[data-tone="ok"] {
+  color: var(--accent);
+  border-color: #4ade8055;
+  background: #4ade8011;
+}
+
+.result-line[data-tone="error"] {
+  color: var(--red);
+  border-color: #f8717155;
+  background: #f8717111;
+}
+
+.result-line[data-tone="working"] {
+  color: var(--amber);
+  border-color: #fbbf2455;
+  animation: pulse 1s ease-in-out infinite;
+}
+
 /* Output panes */
 
 pre.output {
@@ -389,6 +444,27 @@ pre.output {
 
 pre.output.stale {
   opacity: 0.45;
+}
+
+pre.output::-webkit-scrollbar,
+textarea::-webkit-scrollbar,
+.tape::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+pre.output::-webkit-scrollbar-thumb,
+textarea::-webkit-scrollbar-thumb,
+.tape::-webkit-scrollbar-thumb {
+  background: #2a3550;
+  border-radius: 999px;
+  border: 2px solid var(--inset);
+}
+
+pre.output::-webkit-scrollbar-track,
+textarea::-webkit-scrollbar-track,
+.tape::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 pre.output.pop {
@@ -429,6 +505,11 @@ pre.output.pop {
 .seg button[aria-pressed="true"] {
   background: #22304a;
   color: var(--text);
+}
+
+.seg button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .mini-btn {
@@ -675,6 +756,10 @@ input[type="range"]::-moz-range-thumb {
   color: var(--muted);
 }
 
+.site-footer a:visited {
+  color: var(--muted);
+}
+
 /* Entrance and motion */
 
 .reveal {
@@ -760,6 +845,7 @@ input[type="range"]::-moz-range-thumb {
   .brand .cursor,
   .status-pill[data-state="loading"] .dot,
   .status-pill[data-state="working"] .dot,
+  .result-line[data-tone="working"],
   .viz-code-wrap[data-playing="true"] .tk-cur,
   .cell.flash,
   pre.output.pop {
