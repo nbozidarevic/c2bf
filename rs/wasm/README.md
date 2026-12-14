@@ -48,7 +48,15 @@ golden program):
 node rs/wasm/stepper-smoke.mjs
 ```
 
-Both builds and both smoke tests run in the `wasm` CI job.
+Highlighter test (also build-free: pins the demo page's C and
+Brainfuck highlighters against exact-output cases, including
+HTML-escaping):
+
+```
+node rs/wasm/highlight-smoke.mjs
+```
+
+Both builds and all three smoke tests run in the `wasm` CI job.
 
 ## Build stability
 

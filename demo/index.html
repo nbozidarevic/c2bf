@@ -50,7 +50,10 @@
         </select></label>
       </div>
       <label class="field"><span>Source</span>
-      <textarea id="src" rows="10" spellcheck="false"></textarea></label>
+      <div class="editor">
+        <pre class="editor-hl" aria-hidden="true"><code id="src-hl"></code></pre>
+        <textarea id="src" class="editor-input" rows="10" spellcheck="false" wrap="off"></textarea>
+      </div></label>
       <label class="field"><span>Program input (for <code>scanf</code>)</span>
       <textarea id="input" rows="2" spellcheck="false"></textarea></label>
       <div class="btn-row">

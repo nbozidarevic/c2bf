@@ -24,6 +24,13 @@ for when and how versions change.
   streaming output. The animation runs on a pure-JS stepper
   (`demo/bf-stepper.js`) whose semantics are pinned against the
   Rust runner by `rs/wasm/stepper-smoke.mjs` (CI `wasm` job).
+- `format` pretty output indents four spaces per level (was two);
+  `tests/format/*.out` re-snapped.
+- Demo site: syntax highlighting for the C editor (overlay
+  technique, Tab inserts two spaces) and the Brainfuck pane
+  (oversized programs fall back to plain text), pinned by
+  `rs/wasm/highlight-smoke.mjs` (CI `wasm` job); the source and
+  output cards are equal height with the Brainfuck pane filling.
 
 ## v0.7.0
 

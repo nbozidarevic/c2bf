@@ -4,8 +4,10 @@
 // still renders (with an error status) when the bundle is absent,
 // e.g. a local checkout without a `wasm-pack` build.
 import { createVisualizer } from "./visualizer.js";
+import { highlightBf, highlightC } from "./highlight.js";
 
 const srcEl = document.getElementById("src");
+const srcHlEl = document.getElementById("src-hl");
 const inputEl = document.getElementById("input");
 const sampleEl = document.getElementById("sample");
 const bfEl = document.getElementById("bf");
@@ -101,9 +103,20 @@ function renderBf() {
   }
   const shown = pretty && wasm ? wasm.format_code(rawBf, false) : rawBf;
   // Pretty output ends with a newline; raw does too. Trim one for display.
-  bfEl.textContent = shown.replace(/\n$/, "");
+  const trimmed = shown.replace(/\n$/, "");
+  // Huge programs skip highlighting rather than building a
+  // million-span DOM; the text stays byte-identical.
+  const html = highlightBf(trimmed);
+  if (html === null) {
+    bfEl.textContent = trimmed;
+  } else {
+    bfEl.innerHTML = html;
+  }
   bfEl.classList.toggle("stale", dirty);
-  bfMetaEl.textContent = `${fmtInt(commandCount(rawBf))} commands · ${fmtInt(rawBf.length)} bytes${dirty ? " · edited, re-transpile" : ""}`;
+  bfMetaEl.textContent =
+    `${fmtInt(commandCount(rawBf))} commands · ${fmtInt(rawBf.length)} bytes` +
+    (html === null ? " · too large to highlight" : "") +
+    (dirty ? " · edited, re-transpile" : "");
 }
 
 function transpile() {
@@ -206,16 +219,46 @@ renderSpeed();
 
 // Editor events ----------------------------------------------------
 
+function renderSrcHighlight() {
+  // The trailing newline keeps the overlay pre the same height as
+  // the textarea when the source ends with a blank line.
+  srcHlEl.innerHTML = highlightC(srcEl.value) + "\n";
+}
+
 function loadSample() {
   const sample = SAMPLES[sampleEl.value];
   srcEl.value = sample.src;
   inputEl.value = sample.input;
   markDirty();
+  renderSrcHighlight();
 }
 
 sampleEl.addEventListener("change", loadSample);
-srcEl.addEventListener("input", markDirty);
+srcEl.addEventListener("input", () => {
+  markDirty();
+  renderSrcHighlight();
+});
 inputEl.addEventListener("input", markDirty);
+
+// Keep the highlight overlay aligned with the textarea.
+srcEl.addEventListener("scroll", () => {
+  srcHlEl.parentElement.scrollTop = srcEl.scrollTop;
+  srcHlEl.parentElement.scrollLeft = srcEl.scrollLeft;
+});
+
+// Tab inserts two spaces (the samples' indent) instead of moving focus.
+srcEl.addEventListener("keydown", (event) => {
+  if (event.key !== "Tab" || event.ctrlKey || event.metaKey || event.altKey) {
+    return;
+  }
+  event.preventDefault();
+  const start = srcEl.selectionStart ?? srcEl.value.length;
+  const end = srcEl.selectionEnd ?? srcEl.value.length;
+  srcEl.value = `${srcEl.value.slice(0, start)}  ${srcEl.value.slice(end)}`;
+  srcEl.selectionStart = srcEl.selectionEnd = start + 2;
+  markDirty();
+  renderSrcHighlight();
+});
 
 compileBtn.addEventListener("click", () => {
   if (!wasm) {

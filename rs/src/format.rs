@@ -3,7 +3,7 @@
 //! Ported from the retired C++ `BrainfuckFormatter` (see git history):
 //! - Pretty mode groups consecutive same-class commands (`<>`, `,.`,
 //!   `+-`) onto one indented line; `[` and `]` always start a line,
-//!   with `]` dedented first. Two spaces per depth level.
+//!   with `]` dedented first. Four spaces per depth level.
 //! - Minify mode strips everything but the eight commands.
 //! - Both modes end output with a single trailing newline — even for
 //!   empty input, since the C++ `endl` is unconditional.
@@ -47,7 +47,7 @@ pub fn format<W: Write>(code: &[u8], output: &mut W, minify: bool) {
                 let _ = output.write_all(b"\n");
             }
             for _ in 0..depth {
-                let _ = output.write_all(b"  ");
+                let _ = output.write_all(b"    ");
             }
         }
         if cmd == b'[' {
@@ -71,7 +71,7 @@ mod tests {
 
     #[test]
     fn pretty_groups_and_indents() {
-        assert_eq!(fmt("[+-]", false), "[\n  +-\n]\n");
+        assert_eq!(fmt("[+-]", false), "[\n    +-\n]\n");
     }
 
     #[test]
@@ -81,7 +81,7 @@ mod tests {
 
     #[test]
     fn pretty_nested() {
-        assert_eq!(fmt("[[]]", false), "[\n  [\n  ]\n]\n");
+        assert_eq!(fmt("[[]]", false), "[\n    [\n    ]\n]\n");
     }
 
     #[test]

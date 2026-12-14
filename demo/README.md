@@ -22,8 +22,9 @@ against the Node build.
 Files: `index.html` (layout), `styles.css` (dark terminal theme),
 `demo.js` (WASM wiring: transpile, run, format toggle),
 `visualizer.js` (execution animation UI), `bf-stepper.js` (pure
-single-step Brainfuck machine, no DOM), `package.json`
-(`type: module` so Node can import the stepper for tests).
+single-step Brainfuck machine, no DOM), `highlight.js` (pure C
+and Brainfuck syntax highlighters, no DOM), `package.json`
+(`type: module` so Node can import the pure modules for tests).
 
 The visualizer animates the transpiled program with a highlighted
 sliding code window (generated programs are far too large to

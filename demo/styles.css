@@ -228,7 +228,7 @@ a:hover {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 1.25rem;
-  align-items: start;
+  align-items: stretch;
 }
 
 @media (max-width: 900px) {
@@ -238,6 +238,8 @@ a:hover {
 }
 
 .card {
+  display: flex;
+  flex-direction: column;
   background: linear-gradient(180deg, #161c2a, var(--card));
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -334,6 +336,71 @@ select {
 
 #src {
   min-height: 11rem;
+}
+
+/* Highlighted C editor: the transparent textarea sits over a
+   highlighted pre with identical metrics; scroll syncs in JS. */
+.editor {
+  position: relative;
+}
+
+.editor-hl,
+.editor-input {
+  font-family: var(--mono);
+  font-size: 0.88rem;
+  line-height: 1.55;
+  padding: 0.65rem 0.75rem;
+  tab-size: 4;
+  white-space: pre;
+}
+
+.editor-hl {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  overflow: hidden;
+  background: var(--inset);
+  border: 1px solid transparent;
+  border-radius: 10px;
+}
+
+.editor-hl code {
+  font: inherit;
+}
+
+.editor-input {
+  position: relative;
+  display: block;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--text);
+  overflow: auto;
+}
+
+.editor-input::selection {
+  background: #4ade8033;
+  color: transparent;
+}
+
+.hl-kw {
+  color: var(--magenta);
+}
+
+.hl-str {
+  color: var(--accent);
+}
+
+.hl-num {
+  color: var(--amber);
+}
+
+.hl-com {
+  color: var(--faint);
+  font-style: italic;
+}
+
+.hl-pp {
+  color: var(--cyan);
 }
 
 #input {
@@ -473,6 +540,11 @@ pre.output.pop {
 
 #out {
   min-height: 3.5rem;
+}
+
+#bf {
+  flex: 1 1 auto;
+  min-height: 11rem;
 }
 
 .meta-line {
