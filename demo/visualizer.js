@@ -11,8 +11,13 @@ import { createStepper } from "./bf-stepper.js";
 // Commands each side of the program counter in the code window.
 const WINDOW_BEFORE = 140;
 const WINDOW_AFTER = 140;
-// Tape cells each side of the pointer.
+// Tape cells each side of the window center, and how far the
+// pointer may roam from it before the window recenters. The window
+// stays put while the pointer oscillates inside the margin (the
+// common loop case); single steps can only reach margin + 1, so
+// the pointer never sits on the window edge.
 const TAPE_RADIUS = 6;
+const TAPE_MARGIN = 3;
 // Hard stop so a runaway loop cannot hang the tab. Thirty million
 // steps is far beyond any sample program; the wasm `run` remains
 // available for the authoritative full output.
@@ -60,6 +65,7 @@ export function createVisualizer(els) {
   let totalBytes = 0;
   let truncated = false;
   let prevCells = new Map();
+  let windowCenter = 0;
   let onState = null;
 
   function setState(text, tone) {
@@ -99,9 +105,10 @@ export function createVisualizer(els) {
       return;
     }
     const ptr = vm.pointer;
+    if (Math.abs(ptr - windowCenter) > TAPE_MARGIN) windowCenter = ptr;
     let html = "";
     const seen = new Map();
-    for (let at = ptr - TAPE_RADIUS; at <= ptr + TAPE_RADIUS; at++) {
+    for (let at = windowCenter - TAPE_RADIUS; at <= windowCenter + TAPE_RADIUS; at++) {
       const val = vm.cellAt(at);
       seen.set(at, val);
       const flashed = prevCells.has(at) && prevCells.get(at) !== val;
@@ -226,6 +233,7 @@ export function createVisualizer(els) {
       totalBytes = 0;
       truncated = false;
       prevCells = new Map();
+      windowCenter = 0;
       carry = 0;
       setState(
         vm.status === "running"
