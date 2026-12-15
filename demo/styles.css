@@ -795,6 +795,15 @@ input[type="range"]::-moz-range-thumb {
   min-height: 1.2em;
 }
 
+.cell .act {
+  display: block;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--amber);
+  min-height: 1.2em;
+}
+
 .cell.ptr {
   border-color: var(--accent);
   box-shadow: 0 0 14px #4ade8044;

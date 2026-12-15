@@ -76,6 +76,11 @@ try {
   for (const id of ["compile", "run", "viz-play", "viz-step", "fmt-pretty"]) {
     assert.equal(await page.locator(`#${id}`).isEnabled(), true, `${id} enabled`);
   }
+  assert.equal(
+    await page.locator("#viz-speed-label").textContent(),
+    "10 steps/s",
+    "calm default speed",
+  );
 
   step("transpile shows code, stats, and a green result");
   await page.click("#compile");

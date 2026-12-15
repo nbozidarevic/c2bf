@@ -8,9 +8,13 @@
 
 import { createStepper } from "./bf-stepper.js";
 
-// Commands each side of the program counter in the code window.
+// Commands each side of the code window center, and how far the
+// program counter may roam from it before the window recenters.
+// Like the tape window, this stays put through small loops instead
+// of sliding on every step.
 const WINDOW_BEFORE = 140;
 const WINDOW_AFTER = 140;
+const CODE_MARGIN = 100;
 // Tape cells each side of the window center, and how far the
 // pointer may roam from it before the window recenters. The window
 // stays put while the pointer oscillates inside the margin (the
@@ -39,6 +43,15 @@ const CLASS_OF = {
 const ESCAPED = { "<": "&lt;", ">": "&gt;", "&": "&amp;" };
 const escape = (ch) => ESCAPED[ch] ?? ch;
 
+// Action labels shown under modified tape cells, fading out over
+// FADE_MS. Opacity is computed per frame (recreated nodes would
+// restart a CSS animation); reduced-motion shows them unfaded.
+const ACTION_LABEL = { "+": "++", "-": "--", ",": "READ", ".": "WRITE" };
+const FADE_MS = 400;
+const REDUCED =
+  typeof matchMedia === "function" &&
+  matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 const fmtInt = (n) => n.toLocaleString("en-US");
 
 function printable(byte) {
@@ -66,6 +79,8 @@ export function createVisualizer(els) {
   let truncated = false;
   let prevCells = new Map();
   let windowCenter = 0;
+  let codeCenter = 0;
+  const marks = new Map();
   let onState = null;
 
   function setState(text, tone) {
@@ -78,8 +93,9 @@ export function createVisualizer(els) {
     if (!vm) return;
     const len = vm.length;
     const pc = Math.min(vm.pc, len);
-    const lo = Math.max(0, pc - WINDOW_BEFORE);
-    const hi = Math.min(len, pc + WINDOW_AFTER);
+    if (Math.abs(pc - codeCenter) > CODE_MARGIN) codeCenter = pc;
+    const lo = Math.max(0, codeCenter - WINDOW_BEFORE);
+    const hi = Math.min(len, codeCenter + WINDOW_AFTER);
     let html = "";
     if (lo > 0) html += '<span class="tk-ellipsis">…</span>';
     for (let i = lo; i < hi; i++) {
@@ -99,11 +115,17 @@ export function createVisualizer(els) {
         : `${fmtInt(len)} instructions`;
   }
 
+  function stampMark(action, now) {
+    const label = ACTION_LABEL[action.op];
+    if (label) marks.set(action.at, { label, until: now + FADE_MS });
+  }
+
   function renderTape() {
     if (!vm) {
       els.tape.innerHTML = "";
       return;
     }
+    const now = performance.now();
     const ptr = vm.pointer;
     if (Math.abs(ptr - windowCenter) > TAPE_MARGIN) windowCenter = ptr;
     let html = "";
@@ -114,7 +136,17 @@ export function createVisualizer(els) {
       const flashed = prevCells.has(at) && prevCells.get(at) !== val;
       const cls = at === ptr ? "cell ptr" : "cell";
       const chr = printable(val);
-      html += `<div class="${cls}${flashed ? " flash" : ""}"><span class="addr">${at}</span><span class="val">${val}</span><span class="chr">${escape(chr) || "&nbsp;"}</span></div>`;
+      let act = '<span class="act"></span>';
+      const mark = marks.get(at);
+      if (mark) {
+        if (mark.until <= now) {
+          marks.delete(at);
+        } else {
+          const opacity = REDUCED ? 1 : ((mark.until - now) / FADE_MS).toFixed(2);
+          act = `<span class="act" style="opacity:${opacity}">${mark.label}</span>`;
+        }
+      }
+      html += `<div class="${cls}${flashed ? " flash" : ""}"><span class="addr">${at}</span><span class="val">${val}</span><span class="chr">${escape(chr) || "&nbsp;"}</span>${act}</div>`;
     }
     prevCells = seen;
     els.tape.innerHTML = html;
@@ -187,10 +219,16 @@ export function createVisualizer(els) {
     // Bound work per frame so the tab stays responsive even at the
     // fastest speed; the remainder rides on `carry`.
     n = Math.min(n, 250_000);
+    // Only the frame's last cell action gets a label: at low speed
+    // that is every action, at high speed a readable sample.
+    let lastLabeled = null;
     while (n-- > 0 && vm.status === "running") {
       if (vm.steps >= STEP_LIMIT) break;
       vm.step();
+      const action = vm.lastAction;
+      if (action) lastLabeled = action;
     }
+    if (lastLabeled) stampMark(lastLabeled, now);
     if (vm.status !== "running") {
       finish(vm.status);
       return;
@@ -234,6 +272,8 @@ export function createVisualizer(els) {
       truncated = false;
       prevCells = new Map();
       windowCenter = 0;
+      codeCenter = 0;
+      marks.clear();
       carry = 0;
       setState(
         vm.status === "running"
@@ -275,6 +315,8 @@ export function createVisualizer(els) {
         return false;
       }
       vm.step();
+      const action = vm.lastAction;
+      if (action) stampMark(action, performance.now());
       if (vm.status !== "running") finish(vm.status);
       else {
         setState(`paused at step ${fmtInt(vm.steps)}`, "idle");

@@ -61,11 +61,13 @@ export function createStepper(code, input) {
   let steps = 0;
   let status = cmds.length === 0 ? "done" : "running";
   let error = null;
+  let lastAction = null;
 
   const cell = (at) => tape.get(at) ?? 0;
 
   function step() {
     if (status !== "running") return status;
+    lastAction = null;
     if (pc >= cmds.length) {
       status = depth !== 0 ? "error" : "done";
       if (status === "error") error = ERR_UNCLOSED_OPEN;
@@ -83,18 +85,22 @@ export function createStepper(code, input) {
         break;
       case "+":
         tape.set(pointer, (cell(pointer) + 1) & 0xff);
+        lastAction = { op: "+", at: pointer };
         pc++;
         break;
       case "-":
         tape.set(pointer, (cell(pointer) - 1) & 0xff);
+        lastAction = { op: "-", at: pointer };
         pc++;
         break;
       case ",":
         if (cursor < stdin.length) tape.set(pointer, stdin[cursor++]);
+        lastAction = { op: ",", at: pointer };
         pc++;
         break;
       case ".":
         output.push(cell(pointer));
+        lastAction = { op: ".", at: pointer };
         pc++;
         break;
       case "[":
@@ -161,6 +167,13 @@ export function createStepper(code, input) {
     },
     get steps() {
       return steps;
+    },
+    // The cell action of the most recent step (`{op, at}` with `op`
+    // one of `+`, `-`, `,`, `.`), or null when the step touched no
+    // cell (moves, brackets, errors) or nothing stepped yet. Drives
+    // the visualizer's action labels.
+    get lastAction() {
+      return lastAction;
     },
     get inputUsed() {
       return cursor;

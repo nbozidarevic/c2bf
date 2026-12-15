@@ -98,6 +98,27 @@ assert.equal(vm.status, "done");
 assert.equal(vm.steps, 3);
 assert.equal(vm.cellAt(1), 1);
 
+// lastAction reports the cell action of the most recent step for
+// animation labels, or null when the step touched no cell.
+vm = createStepper("+>,.<", "A");
+assert.equal(vm.lastAction, null, "no action before the first step");
+vm.step();
+assert.deepEqual(vm.lastAction, { op: "+", at: 0 });
+vm.step();
+assert.equal(vm.lastAction, null, "moves report nothing");
+vm.step();
+assert.deepEqual(vm.lastAction, { op: ",", at: 1 });
+vm.step();
+assert.deepEqual(vm.lastAction, { op: ".", at: 1 });
+vm.step();
+assert.equal(vm.lastAction, null, "moves report nothing");
+vm = runToEnd("+.]", "");
+assert.equal(vm.status, "error");
+assert.equal(vm.lastAction, null, "errors report nothing");
+vm = createStepper(",", "");
+vm.step();
+assert.deepEqual(vm.lastAction, { op: ",", at: 0 }, "eof reads still report");
+
 // Every `tests/run` fixture: byte-exact output on success, the exact
 // Rust message on failure. The unbalanced `.out` files hold the CLI
 // error text (stderr plus usage), so only the first line applies.
