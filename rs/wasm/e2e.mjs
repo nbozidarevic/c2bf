@@ -28,6 +28,7 @@ const MIME = {
   ".css": "text/css; charset=utf-8",
   ".wasm": "application/wasm",
   ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
 };
 
 function serve(root) {
