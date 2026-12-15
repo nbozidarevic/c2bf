@@ -31,6 +31,13 @@ for when and how versions change.
   (oversized programs fall back to plain text), pinned by
   `rs/wasm/highlight-smoke.mjs` (CI `wasm` job); the source and
   output cards are equal height with the Brainfuck pane filling.
+- Demo site: transpile stats (`compile_cells` WASM export, the
+  `cells` half of `compile -s`) shown under the Brainfuck pane;
+  a prime-sieve showcase sample; README links the live site.
+- Testing: Playwright end-to-end test (`rs/wasm/e2e.mjs`, CI
+  `wasm` job) drives the real demo page through Transpile,
+  Pretty, Run, sample switching, and Animate/Step/Reset,
+  failing on any console or page error.
 
 ## v0.7.0
 

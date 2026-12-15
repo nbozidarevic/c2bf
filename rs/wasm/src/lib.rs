@@ -1,5 +1,6 @@
-//! WebAssembly adapter over [`c2bf_core`]: `compile`, `run`, and
-//! `format` for the browser demo and the npm package.
+//! WebAssembly adapter over [`c2bf_core`]: `compile`, `run`,
+//! `format`, and `compile_cells` for the browser demo and the npm
+//! package.
 //!
 //! Kept in its own crate so `c2bf-core` never depends on
 //! `wasm-bindgen` (pollution veto, see
@@ -21,6 +22,16 @@ use wasm_bindgen::prelude::*;
 pub fn compile(src: &str) -> Result<String, JsValue> {
     c2bf_core::compile::compile(src.as_bytes())
         .map(|bf| String::from_utf8_lossy(&bf).into_owned())
+        .map_err(|e| JsValue::from_str(&e.msg))
+}
+
+/// Allocated tape cells for C source (the `cells` half of the
+/// `compile -s` line; the byte half is `compile`'s output length).
+/// Throws the compile diagnostic on failure.
+#[wasm_bindgen]
+pub fn compile_cells(src: &str) -> Result<usize, JsValue> {
+    c2bf_core::compile::compile_program(src.as_bytes())
+        .map(|program| program.cells)
         .map_err(|e| JsValue::from_str(&e.msg))
 }
 
@@ -68,5 +79,13 @@ mod tests {
     #[test]
     fn format_minifies() {
         assert_eq!(format_code("a + b [ignored]", true), "+[]\n");
+    }
+
+    #[test]
+    fn stats_cells_sane_and_deterministic() {
+        let src = "int main() { printf(\"%d\\n\", 6 * 7); }";
+        let cells = compile_cells(src).unwrap();
+        assert!(cells > 0);
+        assert_eq!(cells, compile_cells(src).unwrap());
     }
 }

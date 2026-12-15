@@ -56,7 +56,22 @@ HTML-escaping):
 node rs/wasm/highlight-smoke.mjs
 ```
 
-Both builds and all three smoke tests run in the `wasm` CI job.
+End-to-end demo test (headless Chromium via Playwright,
+pinned to the version in the `wasm` CI job): serves `demo/`
+with its built `pkg/` bundle and clicks through Transpile,
+Pretty, Run, sample switching, and the full Animate/Step/Reset
+cycle, failing on any console or page error:
+
+```
+wasm-pack build rs/wasm --target web --out-dir "$PWD/demo/pkg"
+mkdir -p /tmp/c2bf-e2e && cd /tmp/c2bf-e2e && npm init -y >/dev/null
+npm install playwright@1.66.0 --no-audit --no-fund
+./node_modules/.bin/playwright install chromium
+cd "$OLDPWD" && node rs/wasm/e2e.mjs /tmp/c2bf-e2e demo /tmp/c2bf-e2e.png
+```
+
+Both builds and all four checks run in the `wasm` CI job,
+which also uploads the end-to-end screenshot as an artifact.
 
 ## Build stability
 

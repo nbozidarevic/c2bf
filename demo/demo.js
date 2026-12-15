@@ -56,10 +56,15 @@ const SAMPLES = {
     src: "int main() {\n  int a = 0;\n  scanf(\"%i\", &a);\n  printf(\"%d,%o,%X\\n\", a, a, a);\n}\n",
     input: "0xff\n",
   },
+  sieve: {
+    src: "int main() {\n  int n = 30;\n  int sieve[31] = {0};\n  int i = 0;\n  int p = 2;\n  int m = 0;\n  int k = 2;\n  while (i <= n) {\n    sieve[i] = 1;\n    i++;\n  }\n  sieve[0] = 0;\n  sieve[1] = 0;\n  while (p * p <= n) {\n    if (sieve[p] == 1) {\n      m = p * p;\n      while (m <= n) {\n        sieve[m] = 0;\n        m += p;\n      }\n    }\n    p++;\n  }\n  while (k <= n) {\n    if (sieve[k] == 1) {\n      printf(\"%d \", k);\n    }\n    k++;\n  }\n  printf(\"\\n\");\n}\n",
+    input: "",
+  },
 };
 
 let wasm = null;
 let rawBf = "";
+let rawCells = null;
 let dirty = true;
 let pretty = false;
 
@@ -115,6 +120,7 @@ function renderBf() {
   bfEl.classList.toggle("stale", dirty);
   bfMetaEl.textContent =
     `${fmtInt(commandCount(rawBf))} commands · ${fmtInt(rawBf.length)} bytes` +
+    (rawCells === null ? "" : ` · ${fmtInt(rawCells)} cells`) +
     (html === null ? " · too large to highlight" : "") +
     (dirty ? " · edited, re-transpile" : "");
 }
@@ -122,6 +128,9 @@ function renderBf() {
 function transpile() {
   const bf = wasm.compile(srcEl.value);
   rawBf = bf;
+  // Same input, so this cannot fail when compile succeeded; it is
+  // the `cells` half of the `compile -s` line.
+  rawCells = wasm.compile_cells(srcEl.value);
   dirty = false;
   renderBf();
   pop(bfEl);

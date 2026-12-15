@@ -349,6 +349,25 @@ jobs:
       - name: Check web bundle landed in demo/pkg
         run: test -f demo/pkg/c2bf_wasm.js && test -f demo/pkg/c2bf_wasm_bg.wasm
 
+      # Pinned like wasm-pack: a floating install is nondeterministic.
+      - name: Install Playwright
+        run: |
+          mkdir -p /tmp/c2bf-e2e && cd /tmp/c2bf-e2e && npm init -y >/dev/null
+          npm install playwright@1.66.0 --no-audit --no-fund
+          ./node_modules/.bin/playwright install chromium
+          sudo ./node_modules/.bin/playwright install-deps chromium
+
+      - name: End-to-end demo test
+        run: node rs/wasm/e2e.mjs /tmp/c2bf-e2e demo /tmp/c2bf-e2e.png
+
+      - name: Upload e2e screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-e2e-shot
+          path: /tmp/c2bf-e2e.png
+          if-no-files-found: warn
+
       - name: Build Node bundle and smoke-test
         run: |
           wasm-pack build rs/wasm --target nodejs --out-dir /tmp/c2bf-node-pkg

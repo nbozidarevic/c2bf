@@ -15,9 +15,10 @@ wasm-pack build rs/wasm --target web --out-dir "$PWD/demo/pkg"
 ```
 
 The page offers sample programs (arithmetic, loop + `scanf`,
-strings, functions, pointers) from `demo.js`; the same programs
-are asserted in `rs/wasm/smoke.cjs`, which the `wasm` CI job runs
-against the Node build.
+strings, functions, pointers, braced initializers, I/O formats,
+prime sieve) from `demo.js`; the same programs are asserted in
+`rs/wasm/smoke.cjs`, which the `wasm` CI job runs against the
+Node build.
 
 Files: `index.html` (layout), `styles.css` (dark terminal theme),
 `demo.js` (WASM wiring: transpile, run, format toggle),
