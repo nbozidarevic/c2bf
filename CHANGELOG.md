@@ -38,6 +38,10 @@ for when and how versions change.
   `wasm` job) drives the real demo page through Transpile,
   Pretty, Run, sample switching, and Animate/Step/Reset,
   failing on any console or page error.
+- Demo site: all heavy jobs (WASM calls, execution stepping,
+  Brainfuck highlighting) moved to a module Web Worker
+  (`demo/worker.js`); the page renders snapshots, so animation
+  no longer blocks input. Keystroke re-marking is span-free.
 
 ## v0.7.0
 

@@ -21,11 +21,13 @@ prime sieve) from `demo.js`; the same programs are asserted in
 Node build.
 
 Files: `index.html` (layout), `styles.css` (dark terminal theme),
-`demo.js` (WASM wiring: transpile, run, format toggle),
-`visualizer.js` (execution animation UI), `bf-stepper.js` (pure
-single-step Brainfuck machine, no DOM), `highlight.js` (pure C
-and Brainfuck syntax highlighters, no DOM), `package.json`
-(`type: module` so Node can import the pure modules for tests).
+`demo.js` (page wiring and worker client), `worker.js` (module
+Web Worker owning every heavy job: WASM calls, execution,
+Brainfuck highlighting), `visualizer.js` (animation UI, renders
+worker snapshots), `bf-stepper.js` (pure single-step Brainfuck
+machine, no DOM), `highlight.js` (pure C and Brainfuck syntax
+highlighters, no DOM), `package.json` (`type: module` so Node
+can import the pure modules for tests).
 
 The visualizer animates the transpiled program with a highlighted
 sliding code window (generated programs are far too large to
@@ -36,6 +38,10 @@ semantics exactly (wrapping `u8` tape, EOF leaves the cell,
 non-commands ignored, verbatim bracket errors in execution
 order), pinned by `rs/wasm/stepper-smoke.mjs`, which the `wasm`
 CI job runs. The `run` button's WASM output stays authoritative.
+The main thread never steps the machine: the stepper, the pacing
+loop, and all WASM calls live in the worker, which posts state
+snapshots for the page to render. Only the C editor highlight
+(sub-millisecond) runs on the main thread.
 
 Run the smoke-tested behavior in Node instead with the `nodejs`
 target; see `rs/wasm/README.md`.

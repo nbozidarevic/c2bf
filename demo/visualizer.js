@@ -1,31 +1,28 @@
-// Execution visualizer: drives a `bf-stepper.js` machine with
-// requestAnimationFrame, highlighting the current instruction and
-// rendering a live tape window plus streaming output.
+// Execution visualizer: renders snapshots from the worker
+// (`worker.js`), which owns the stepper, the pacing loop, and the
+// WASM calls. The main thread never steps the machine itself, so
+// animation cannot block clicks, scrolling, or tab switching.
 //
-// Transpiled programs are huge (up to ~2 MB of commands), so the
-// code pane shows a sliding window around the program counter
-// instead of the whole program, and output text is capped.
-
-import { createStepper } from "./bf-stepper.js";
+// `exec` bridges to the worker: `send` fire-and-forget,
+// `request` resolves with the answering snapshot, `onSnapshot`
+// subscribes to the play stream. Snapshots carry pc/pointer/steps,
+// tape diffs, incremental output, the frame's last action label,
+// and terminal status; the code window renders from a main-side
+// filtered copy of the program (`filterCommands`, the same helper
+// the stepper uses, so both agree on instruction numbering).
+import { filterCommands } from "./bf-stepper.js";
 
 // Commands each side of the code window center, and how far the
 // program counter may roam from it before the window recenters.
-// Like the tape window, this stays put through small loops instead
-// of sliding on every step.
 const WINDOW_BEFORE = 140;
 const WINDOW_AFTER = 140;
 const CODE_MARGIN = 100;
+
 // Tape cells each side of the window center, and how far the
-// pointer may roam from it before the window recenters. The window
-// stays put while the pointer oscillates inside the margin (the
-// common loop case); single steps can only reach margin + 1, so
-// the pointer never sits on the window edge.
+// pointer may roam before recentering (see the code window).
 const TAPE_RADIUS = 6;
 const TAPE_MARGIN = 3;
-// Hard stop so a runaway loop cannot hang the tab. Thirty million
-// steps is far beyond any sample program; the wasm `run` remains
-// available for the authoritative full output.
-const STEP_LIMIT = 30_000_000;
+
 // Displayed output cap; the byte total still counts past it.
 const OUT_CAP = 4000;
 
@@ -62,16 +59,21 @@ function printable(byte) {
   return "";
 }
 
-export function createVisualizer(els) {
-  let vm = null;
-  let code = "";
-  let inputBytes = new Uint8Array(0);
+export function createVisualizer(els, exec) {
+  let has = false;
   let stale = false;
   let playing = false;
-  let rafId = 0;
-  let lastTick = 0;
-  let carry = 0;
-  let speed = 2000;
+  let status = "running";
+  let lastError = null;
+  let code = "";
+  let inputBytes = new Uint8Array(0);
+  let cmds = "";
+  let pc = 0;
+  let pointer = 0;
+  let steps = 0;
+  let inputUsed = 0;
+  let inputLength = 0;
+  let tape = new Map();
   let decoder = new TextDecoder();
   let decoded = "";
   let decodedBytes = 0;
@@ -90,18 +92,17 @@ export function createVisualizer(els) {
   }
 
   function renderCode() {
-    if (!vm) return;
-    const len = vm.length;
-    const pc = Math.min(vm.pc, len);
-    if (Math.abs(pc - codeCenter) > CODE_MARGIN) codeCenter = pc;
+    const len = cmds.length;
+    const at = Math.min(pc, len);
+    if (Math.abs(at - codeCenter) > CODE_MARGIN) codeCenter = at;
     const lo = Math.max(0, codeCenter - WINDOW_BEFORE);
     const hi = Math.min(len, codeCenter + WINDOW_AFTER);
     let html = "";
     if (lo > 0) html += '<span class="tk-ellipsis">…</span>';
     for (let i = lo; i < hi; i++) {
-      const ch = vm.commandAt(i);
+      const ch = cmds[i];
       const cls = CLASS_OF[ch] ?? "";
-      if (i === pc && vm.status === "running") {
+      if (i === at && status === "running") {
         html += `<span class="tk-cur">${escape(ch)}</span>`;
       } else {
         html += `<span class="${cls}">${escape(ch)}</span>`;
@@ -110,31 +111,21 @@ export function createVisualizer(els) {
     if (hi < len) html += '<span class="tk-ellipsis">…</span>';
     els.code.innerHTML = html;
     els.pos.textContent =
-      vm.status === "running"
-        ? `instruction ${fmtInt(pc + 1)} / ${fmtInt(len)}`
+      status === "running"
+        ? `instruction ${fmtInt(at + 1)} / ${fmtInt(len)}`
         : `${fmtInt(len)} instructions`;
   }
 
-  function stampMark(action, now) {
-    const label = ACTION_LABEL[action.op];
-    if (label) marks.set(action.at, { label, until: now + FADE_MS });
-  }
-
   function renderTape() {
-    if (!vm) {
-      els.tape.innerHTML = "";
-      return;
-    }
     const now = performance.now();
-    const ptr = vm.pointer;
-    if (Math.abs(ptr - windowCenter) > TAPE_MARGIN) windowCenter = ptr;
+    if (Math.abs(pointer - windowCenter) > TAPE_MARGIN) windowCenter = pointer;
     let html = "";
     const seen = new Map();
     for (let at = windowCenter - TAPE_RADIUS; at <= windowCenter + TAPE_RADIUS; at++) {
-      const val = vm.cellAt(at);
+      const val = tape.get(at) ?? 0;
       seen.set(at, val);
       const flashed = prevCells.has(at) && prevCells.get(at) !== val;
-      const cls = at === ptr ? "cell ptr" : "cell";
+      const cls = at === pointer ? "cell ptr" : "cell";
       const chr = printable(val);
       let act = '<span class="act"></span>';
       const mark = marks.get(at);
@@ -153,18 +144,6 @@ export function createVisualizer(els) {
   }
 
   function renderOutput() {
-    if (!vm) return;
-    const bytes = vm.outputBytes();
-    totalBytes = bytes.length;
-    if (decodedBytes < bytes.length && !truncated) {
-      const chunk = bytes.slice(decodedBytes, decodedBytes + 8192);
-      decoded += decoder.decode(chunk, { stream: true });
-      decodedBytes += chunk.length;
-      if (decoded.length > OUT_CAP) {
-        decoded = decoded.slice(0, OUT_CAP);
-        truncated = true;
-      }
-    }
     els.out.textContent =
       totalBytes === 0
         ? "(no output yet)"
@@ -174,15 +153,11 @@ export function createVisualizer(els) {
   }
 
   function renderStats() {
-    if (!vm) {
-      els.stats.innerHTML = "";
-      return;
-    }
     els.stats.innerHTML =
-      `<span>steps <b>${fmtInt(vm.steps)}</b></span>` +
-      `<span>pointer <b>${vm.pointer}</b></span>` +
-      `<span>cell <b>${vm.cellAt(vm.pointer)}</b></span>` +
-      `<span>input <b>${vm.inputUsed}/${vm.inputLength}</b> bytes</span>` +
+      `<span>steps <b>${fmtInt(steps)}</b></span>` +
+      `<span>pointer <b>${pointer}</b></span>` +
+      `<span>cell <b>${tape.get(pointer) ?? 0}</b></span>` +
+      `<span>input <b>${inputUsed}/${inputLength}</b> bytes</span>` +
       `<span>output <b>${fmtInt(totalBytes)}</b> bytes</span>`;
   }
 
@@ -193,60 +168,57 @@ export function createVisualizer(els) {
     renderStats();
   }
 
-  function finish(status) {
+  function finish() {
     playing = false;
     els.wrap.dataset.playing = "false";
     if (status === "done") {
-      setState(`done in ${fmtInt(vm.steps)} steps`, "done");
+      setState(`done in ${fmtInt(steps)} steps`, "done");
     } else if (status === "limit") {
-      setState(
-        `step limit reached (${fmtInt(STEP_LIMIT)}) — Run gives full output`,
-        "error",
-      );
+      setState("step limit reached — Run gives full output", "error");
     } else {
-      setState(`error: ${vm.error}`, "error");
+      setState(`error: ${lastError}`, "error");
     }
     render();
   }
 
-  function tick(now) {
-    if (!playing) return;
-    const dt = Math.min(0.1, (now - lastTick) / 1000 || 0);
-    lastTick = now;
-    carry += speed * dt;
-    let n = Math.floor(carry);
-    carry -= n;
-    // Bound work per frame so the tab stays responsive even at the
-    // fastest speed; the remainder rides on `carry`.
-    n = Math.min(n, 250_000);
-    // Only the frame's last cell action gets a label: at low speed
-    // that is every action, at high speed a readable sample.
-    let lastLabeled = null;
-    while (n-- > 0 && vm.status === "running") {
-      if (vm.steps >= STEP_LIMIT) break;
-      vm.step();
-      const action = vm.lastAction;
-      if (action) lastLabeled = action;
+  function onSnapshot(snap) {
+    status = snap.status;
+    lastError = snap.error;
+    pc = snap.pc;
+    pointer = snap.pointer;
+    steps = snap.steps;
+    inputUsed = snap.inputUsed;
+    inputLength = snap.inputLength;
+    for (const [at, val] of snap.touched) tape.set(at, val);
+    totalBytes += snap.output.length;
+    if (!truncated) {
+      decoded += decoder.decode(snap.output, { stream: true });
+      decodedBytes += snap.output.length;
+      if (decoded.length > OUT_CAP) {
+        decoded = decoded.slice(0, OUT_CAP);
+        truncated = true;
+      }
     }
-    if (lastLabeled) stampMark(lastLabeled, now);
-    if (vm.status !== "running") {
-      finish(vm.status);
-      return;
+    if (snap.action) {
+      const label = ACTION_LABEL[snap.action.op];
+      if (label) marks.set(snap.action.at, { label, until: performance.now() + FADE_MS });
     }
-    if (vm.steps >= STEP_LIMIT) {
-      finish("limit");
-      return;
+    if (status !== "running") {
+      if (!truncated) decoded += decoder.decode();
+      finish();
+    } else {
+      render();
     }
-    render();
-    rafId = requestAnimationFrame(tick);
   }
+
+  exec.onSnapshot(onSnapshot);
 
   return {
     onStateChange(cb) {
       onState = cb;
     },
     hasProgram() {
-      return vm !== null;
+      return has;
     },
     isStale() {
       return stale;
@@ -255,16 +227,14 @@ export function createVisualizer(els) {
       return playing;
     },
     setSpeed(sps) {
-      speed = sps;
+      exec.send({ kind: "exec-speed", sps });
     },
-    load(nextCode, nextInput) {
+    async load(nextCode, nextInput) {
+      has = true;
       code = nextCode;
       inputBytes = nextInput;
-      vm = createStepper(code, inputBytes);
-      stale = false;
-      playing = false;
-      cancelAnimationFrame(rafId);
-      els.wrap.dataset.playing = "false";
+      cmds = filterCommands(code);
+      tape = new Map();
       decoder = new TextDecoder();
       decoded = "";
       decodedBytes = 0;
@@ -274,62 +244,56 @@ export function createVisualizer(els) {
       windowCenter = 0;
       codeCenter = 0;
       marks.clear();
-      carry = 0;
+      playing = false;
+      els.wrap.dataset.playing = "false";
+      // The answering snapshot paints the initial state; then the
+      // ready label replaces whatever it set.
+      await exec.request({ kind: "exec-load", code, input: inputBytes });
+      stale = false;
       setState(
-        vm.status === "running"
-          ? `ready — ${fmtInt(vm.length)} instructions`
+        status === "running"
+          ? `ready — ${fmtInt(cmds.length)} instructions`
           : "ready — empty program",
         "idle",
       );
-      render();
     },
     markStale() {
-      if (!vm) return;
+      if (!has) return;
       stale = true;
       this.pause();
       setState("edited — Animate reloads the program", "idle");
     },
     play() {
-      if (!vm || vm.status !== "running") return false;
+      if (!has || status !== "running") return false;
       if (playing) return true;
       playing = true;
       els.wrap.dataset.playing = "true";
       setState("playing", "play");
-      lastTick = performance.now();
-      carry = 0;
-      rafId = requestAnimationFrame(tick);
+      exec.send({ kind: "exec-play" });
       return true;
     },
     pause() {
       if (!playing) return;
       playing = false;
-      cancelAnimationFrame(rafId);
+      exec.send({ kind: "exec-pause" });
       els.wrap.dataset.playing = "false";
-      setState(`paused at step ${fmtInt(vm.steps)}`, "idle");
+      setState(`paused at step ${fmtInt(steps)}`, "idle");
     },
-    stepOnce() {
-      if (!vm || vm.status !== "running") return false;
+    async stepOnce() {
+      if (!has || status !== "running") return false;
       this.pause();
-      if (vm.steps >= STEP_LIMIT) {
-        finish("limit");
-        return false;
-      }
-      vm.step();
-      const action = vm.lastAction;
-      if (action) stampMark(action, performance.now());
-      if (vm.status !== "running") finish(vm.status);
-      else {
-        setState(`paused at step ${fmtInt(vm.steps)}`, "idle");
-        render();
+      await exec.request({ kind: "exec-step" });
+      if (status === "running") {
+        setState(`paused at step ${fmtInt(steps)}`, "idle");
       }
       return true;
     },
     reset() {
-      if (!vm) return;
-      this.load(code, inputBytes);
+      if (!has) return Promise.resolve();
+      return this.load(code, inputBytes);
     },
     isFinished() {
-      return vm !== null && vm.status !== "running";
+      return has && status !== "running";
     },
   };
 }

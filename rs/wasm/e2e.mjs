@@ -133,12 +133,22 @@ try {
   assert.equal(await page.locator("#viz-out").textContent(), "42\n", "animated output");
   assert.match(await page.locator("#viz-stats").textContent(), /steps/, "stats shown");
 
+  // Steps round-trip through the worker; wait for each to land.
+  const stepOnce = async () => {
+    const before = await page.locator("#viz-stats").textContent();
+    await page.click("#viz-step");
+    await page.waitForFunction(
+      (b) => document.getElementById("viz-stats").textContent !== b,
+      before,
+    );
+  };
+
   step("step and reset");
   await page.click("#viz-reset");
   await page.waitForFunction(() =>
     document.getElementById("viz-state").textContent.startsWith("ready"),
   );
-  await page.click("#viz-step");
+  await stepOnce();
   assert.match(
     await page.locator("#viz-state").textContent(),
     /paused at step 1/,
@@ -148,7 +158,7 @@ try {
   step("tape cells keep a fixed height while labels show");
   for (let i = 0; i < 20; i++) {
     if ((await page.locator("#viz-tape .act:not(:empty)").count()) > 0) break;
-    await page.click("#viz-step");
+    await stepOnce();
   }
   assert.ok(
     (await page.locator("#viz-tape .act:not(:empty)").count()) > 0,
@@ -158,7 +168,7 @@ try {
     (await page.locator("#viz-tape .cell").first().boundingBox()).height;
   const before = await cellHeight();
   for (let i = 0; i < 6; i++) {
-    await page.click("#viz-step");
+    await stepOnce();
     assert.equal(await cellHeight(), before, `stable height at step ${i + 1}`);
   }
 

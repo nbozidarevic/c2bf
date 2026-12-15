@@ -10,6 +10,7 @@ import {
   ERR_UNCLOSED_OPEN,
   ERR_UNEXPECTED_CLOSE,
   createStepper,
+  filterCommands,
 } from "../../demo/bf-stepper.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -118,6 +119,18 @@ assert.equal(vm.lastAction, null, "errors report nothing");
 vm = createStepper(",", "");
 vm.step();
 assert.deepEqual(vm.lastAction, { op: ",", at: 0 }, "eof reads still report");
+
+// Incremental output and the shared command filter.
+vm = createStepper("+.+.", "");
+vm.step();
+assert.deepEqual([...vm.outputBytes(0)], [], "no output yet");
+vm.step();
+assert.deepEqual([...vm.outputBytes(0)], [1], "full output");
+assert.deepEqual([...vm.outputBytes(1)], [], "nothing new");
+vm.step();
+vm.step();
+assert.deepEqual([...vm.outputBytes(1)], [2], "tail output only");
+assert.equal(filterCommands("a+\n[] b"), "+[]", "filter drops noise");
 
 // Every `tests/run` fixture: byte-exact output on success, the exact
 // Rust message on failure. The unbalanced `.out` files hold the CLI

@@ -4,7 +4,7 @@
 // still renders (with an error status) when the bundle is absent,
 // e.g. a local checkout without a `wasm-pack` build.
 import { createVisualizer } from "./visualizer.js";
-import { highlightBf, highlightC } from "./highlight.js";
+import { highlightC } from "./highlight.js";
 
 const srcEl = document.getElementById("src");
 const srcHlEl = document.getElementById("src-hl");
@@ -21,6 +21,89 @@ const runBtn = document.getElementById("run");
 const copyBtn = document.getElementById("copy-bf");
 const fmtRawBtn = document.getElementById("fmt-raw");
 const fmtPrettyBtn = document.getElementById("fmt-pretty");
+
+// The worker owns every heavy job (see worker.js); this router
+// delivers RPC replies by id and streams snapshots to listeners,
+// so the main thread only ever renders.
+let worker = null;
+let workerReady = false;
+let appVersion = "unknown";
+let nextMsgId = 1;
+const pendingRpc = new Map();
+const snapshotListeners = new Set();
+let readyResolve;
+let readyReject;
+const readyPromise = new Promise((resolve, reject) => {
+  readyResolve = resolve;
+  readyReject = reject;
+});
+
+function rpc(kind, payload = {}) {
+  return new Promise((resolve, reject) => {
+    const id = nextMsgId++;
+    pendingRpc.set(id, { resolve, reject });
+    worker.postMessage({ ...payload, kind, id });
+  });
+}
+
+const exec = {
+  send(message) {
+    worker?.postMessage({ ...message, id: nextMsgId++ });
+  },
+  request(message) {
+    if (!worker) return Promise.reject(new Error("worker unavailable"));
+    return new Promise((resolve, reject) => {
+      const id = nextMsgId++;
+      pendingRpc.set(id, { resolve, reject });
+      worker.postMessage({ ...message, id });
+    });
+  },
+  onSnapshot(fn) {
+    snapshotListeners.add(fn);
+  },
+};
+
+function killWorker(err) {
+  readyReject(err);
+  for (const [, pend] of pendingRpc) pend.reject(err);
+  pendingRpc.clear();
+  showError(err.message);
+}
+
+try {
+  worker = new Worker("./worker.js", { type: "module" });
+  worker.onmessage = (event) => {
+    const msg = event.data;
+    if (msg.type === "snapshot") {
+      // Listeners run before the ack resolves so views settle first.
+      for (const fn of snapshotListeners) fn(msg);
+      const pend = pendingRpc.get(msg.ack);
+      if (pend) {
+        pendingRpc.delete(msg.ack);
+        pend.resolve(msg);
+      }
+      return;
+    }
+    if (msg.type === "ready") {
+      readyResolve(msg.version);
+      return;
+    }
+    if (msg.type === "init-error") {
+      readyReject(new Error(msg.error));
+      return;
+    }
+    const pend = pendingRpc.get(msg.id);
+    if (!pend) return;
+    pendingRpc.delete(msg.id);
+    if (msg.ok) pend.resolve(msg);
+    else pend.reject(new Error(msg.error));
+  };
+  worker.onerror = (event) => {
+    killWorker(new Error(`worker error: ${event.message ?? event.type}`));
+  };
+} catch (err) {
+  readyReject(err);
+}
 
 // Sample programs, one per supported feature area. The sources are
 // duplicated in rs/wasm/smoke.cjs, which asserts each one transpiles
@@ -62,9 +145,11 @@ const SAMPLES = {
   },
 };
 
-let wasm = null;
 let rawBf = "";
 let rawCells = null;
+let rawCommands = 0;
+let bfTooLarge = false;
+let bfToken = 0;
 let dirty = true;
 let pretty = false;
 
@@ -100,46 +185,56 @@ function commandCount(bf) {
   return match ? match.length : 0;
 }
 
-function renderBf() {
+// Meta line and stale flag only: cheap, runs on every keystroke.
+function renderBfMeta() {
+  if (!rawBf) return;
+  bfEl.classList.toggle("stale", dirty);
+  bfMetaEl.textContent =
+    `${fmtInt(rawCommands)} commands · ${fmtInt(rawBf.length)} bytes` +
+    (rawCells === null ? "" : ` · ${fmtInt(rawCells)} cells`) +
+    (bfTooLarge ? " · too large to highlight" : "") +
+    (dirty ? " · edited, re-transpile" : "");
+}
+
+// Full Brainfuck pane rebuild (format + highlight in the worker).
+// Rapid toggles resolve out of order; only the latest applies.
+async function renderBfFull() {
   if (!rawBf) {
     bfEl.textContent = "(nothing transpiled yet)";
     bfMetaEl.textContent = "";
     return;
   }
-  const shown = pretty && wasm ? wasm.format_code(rawBf, false) : rawBf;
+  const token = ++bfToken;
+  const shown = pretty
+    ? (await rpc("format", { code: rawBf, minify: false })).text
+    : rawBf;
+  if (token !== bfToken) return;
   // Pretty output ends with a newline; raw does too. Trim one for display.
   const trimmed = shown.replace(/\n$/, "");
+  const html = (await rpc("highlight", { code: trimmed })).html;
+  if (token !== bfToken) return;
   // Huge programs skip highlighting rather than building a
   // million-span DOM; the text stays byte-identical.
-  const html = highlightBf(trimmed);
-  if (html === null) {
-    bfEl.textContent = trimmed;
-  } else {
-    bfEl.innerHTML = html;
-  }
-  bfEl.classList.toggle("stale", dirty);
-  bfMetaEl.textContent =
-    `${fmtInt(commandCount(rawBf))} commands · ${fmtInt(rawBf.length)} bytes` +
-    (rawCells === null ? "" : ` · ${fmtInt(rawCells)} cells`) +
-    (html === null ? " · too large to highlight" : "") +
-    (dirty ? " · edited, re-transpile" : "");
+  bfTooLarge = html === null;
+  if (bfTooLarge) bfEl.textContent = trimmed;
+  else bfEl.innerHTML = html;
+  renderBfMeta();
 }
 
-function transpile() {
-  const bf = wasm.compile(srcEl.value);
+async function transpile() {
+  const { bf, cells } = await rpc("compile", { src: srcEl.value });
   rawBf = bf;
-  // Same input, so this cannot fail when compile succeeded; it is
-  // the `cells` half of the `compile -s` line.
-  rawCells = wasm.compile_cells(srcEl.value);
+  rawCells = cells;
+  rawCommands = commandCount(bf);
   dirty = false;
-  renderBf();
+  await renderBfFull();
   pop(bfEl);
   return bf;
 }
 
 function markDirty() {
   dirty = true;
-  if (rawBf) renderBf();
+  if (rawBf) renderBfMeta();
   viz.markStale();
 }
 
@@ -147,8 +242,9 @@ function markDirty() {
 
 const vizPlayBtn = document.getElementById("viz-play");
 const vizStepBtn = document.getElementById("viz-step");
-// Reset is pure JS and stays enabled; everything else needs WASM.
-const wasmGated = [compileBtn, runBtn, vizPlayBtn, vizStepBtn, fmtRawBtn, fmtPrettyBtn];
+// Reset replays local state and stays enabled; everything else needs
+// the worker.
+const readyGated = [compileBtn, runBtn, vizPlayBtn, vizStepBtn, fmtRawBtn, fmtPrettyBtn];
 const viz = createVisualizer({
   wrap: document.getElementById("viz-code-wrap"),
   state: document.getElementById("viz-state"),
@@ -157,15 +253,15 @@ const viz = createVisualizer({
   tape: document.getElementById("viz-tape"),
   out: document.getElementById("viz-out"),
   stats: document.getElementById("viz-stats"),
-});
+}, exec);
 
 viz.onStateChange(() => {
   vizPlayBtn.textContent = viz.isPlaying() ? "Pause" : "Animate";
 });
 
-vizPlayBtn.addEventListener("click", () => {
-  if (!wasm) {
-    showError("WebAssembly not loaded");
+vizPlayBtn.addEventListener("click", async () => {
+  if (!workerReady) {
+    showError("worker not ready");
     return;
   }
   if (viz.isPlaying()) {
@@ -173,11 +269,11 @@ vizPlayBtn.addEventListener("click", () => {
     return;
   }
   try {
-    if (!viz.hasProgram() || viz.isStale() || dirty) transpile();
+    if (!viz.hasProgram() || viz.isStale() || dirty) await transpile();
     if (viz.isStale() || !viz.hasProgram()) {
-      viz.load(rawBf, new TextEncoder().encode(inputEl.value));
+      await viz.load(rawBf, new TextEncoder().encode(inputEl.value));
     } else if (viz.isFinished()) {
-      viz.reset();
+      await viz.reset();
     }
     viz.play();
   } catch (err) {
@@ -185,24 +281,24 @@ vizPlayBtn.addEventListener("click", () => {
   }
 });
 
-vizStepBtn.addEventListener("click", () => {
-  if (!wasm) {
-    showError("WebAssembly not loaded");
+vizStepBtn.addEventListener("click", async () => {
+  if (!workerReady) {
+    showError("worker not ready");
     return;
   }
   try {
-    if (!viz.hasProgram() || viz.isStale() || dirty) transpile();
+    if (!viz.hasProgram() || viz.isStale() || dirty) await transpile();
     if (viz.isStale() || !viz.hasProgram()) {
-      viz.load(rawBf, new TextEncoder().encode(inputEl.value));
+      await viz.load(rawBf, new TextEncoder().encode(inputEl.value));
     }
-    viz.stepOnce();
+    await viz.stepOnce();
   } catch (err) {
     showError(err);
   }
 });
 
 document.getElementById("viz-reset").addEventListener("click", () => {
-  viz.reset();
+  viz.reset().catch((err) => showError(err));
 });
 
 // Log-scale speed: 1 step/s up to 200k steps/s.
@@ -269,16 +365,16 @@ srcEl.addEventListener("keydown", (event) => {
   renderSrcHighlight();
 });
 
-compileBtn.addEventListener("click", () => {
-  if (!wasm) {
-    showError("WebAssembly not loaded");
+compileBtn.addEventListener("click", async () => {
+  if (!workerReady) {
+    showError("worker not ready");
     return;
   }
   setStatus("Transpiling…", "working");
   setResult("Transpiling…", "working");
   try {
-    transpile();
-    const text = `Transpiled ok (c2bf ${wasm.version()}).`;
+    await transpile();
+    const text = `Transpiled ok (c2bf ${appVersion}).`;
     setStatus(text, "ok");
     setResult(text, "ok");
   } catch (err) {
@@ -286,20 +382,20 @@ compileBtn.addEventListener("click", () => {
   }
 });
 
-runBtn.addEventListener("click", () => {
-  if (!wasm) {
-    showError("WebAssembly not loaded");
+runBtn.addEventListener("click", async () => {
+  if (!workerReady) {
+    showError("worker not ready");
     return;
   }
   setStatus("Transpiling…", "working");
   setResult("Transpiling…", "working");
   try {
-    const bf = transpile();
+    const bf = await transpile();
     const input = new TextEncoder().encode(inputEl.value);
-    const output = wasm.run(bf, input);
+    const output = (await rpc("run", { code: bf, input })).output;
     outEl.textContent = decoder.decode(output);
     pop(outEl);
-    const text = `Ran ok (c2bf ${wasm.version()}).`;
+    const text = `Ran ok (c2bf ${appVersion}).`;
     setStatus(text, "ok");
     setResult(text, "ok");
   } catch (err) {
@@ -317,12 +413,12 @@ for (const el of [srcEl, inputEl]) {
   });
 }
 
-function setFormat(wantPretty) {
+async function setFormat(wantPretty) {
   pretty = wantPretty;
   fmtRawBtn.setAttribute("aria-pressed", String(!wantPretty));
   fmtPrettyBtn.setAttribute("aria-pressed", String(wantPretty));
   try {
-    renderBf();
+    await renderBfFull();
   } catch (err) {
     showError(err);
   }
@@ -347,12 +443,12 @@ copyBtn.addEventListener("click", async () => {
 // Boot -------------------------------------------------------------
 
 loadSample();
-for (const btn of wasmGated) btn.disabled = true;
+for (const btn of readyGated) btn.disabled = true;
 try {
-  wasm = await import("./pkg/c2bf_wasm.js");
-  await wasm.default();
-  for (const btn of wasmGated) btn.disabled = false;
-  setStatus(`Ready (c2bf ${wasm.version()}).`, "ready");
+  appVersion = await readyPromise;
+  workerReady = true;
+  for (const btn of readyGated) btn.disabled = false;
+  setStatus(`Ready (c2bf ${appVersion}).`, "ready");
 } catch (err) {
-  showError(`failed to load WebAssembly: ${err}`);
+  showError(`failed to start worker: ${err.message ?? err}`);
 }

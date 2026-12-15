@@ -22,6 +22,19 @@ export const ERR_UNCLOSED_OPEN = "Unbalanced Brainfuck code: unclosed '['";
 
 const CMD = new Set(["<", ">", "+", "-", ",", ".", "[", "]"]);
 
+// The filtered command stream for `code` (non-commands dropped).
+// Shared by the stepper and the visualizer's code-window renderer
+// so both agree on what instruction `pc` points at.
+export function filterCommands(code) {
+  const bytes = toBytes(code);
+  let cmds = "";
+  for (const byte of bytes) {
+    const char = String.fromCharCode(byte);
+    if (CMD.has(char)) cmds += char;
+  }
+  return cmds;
+}
+
 function toBytes(value) {
   if (typeof value === "string") return new TextEncoder().encode(value);
   if (value instanceof Uint8Array) return value;
@@ -181,9 +194,11 @@ export function createStepper(code, input) {
     get inputLength() {
       return stdin.length;
     },
-    // Output bytes so far (kept on error, like the Rust library).
-    outputBytes() {
-      return Uint8Array.from(output);
+    // Output bytes from `from` onward (kept on error, like the
+    // Rust library). The worker passes its sent offset so snapshots
+    // carry only new bytes instead of re-copying all output.
+    outputBytes(from = 0) {
+      return Uint8Array.from(output.slice(from));
     },
   };
 }
