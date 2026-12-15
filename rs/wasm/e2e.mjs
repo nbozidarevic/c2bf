@@ -145,6 +145,23 @@ try {
     "single step pauses",
   );
 
+  step("tape cells keep a fixed height while labels show");
+  for (let i = 0; i < 20; i++) {
+    if ((await page.locator("#viz-tape .act:not(:empty)").count()) > 0) break;
+    await page.click("#viz-step");
+  }
+  assert.ok(
+    (await page.locator("#viz-tape .act:not(:empty)").count()) > 0,
+    "an action label is on screen",
+  );
+  const cellHeight = async () =>
+    (await page.locator("#viz-tape .cell").first().boundingBox()).height;
+  const before = await cellHeight();
+  for (let i = 0; i < 6; i++) {
+    await page.click("#viz-step");
+    assert.equal(await cellHeight(), before, `stable height at step ${i + 1}`);
+  }
+
   await page.screenshot({ path: shot, fullPage: true });
   step(`screenshot saved to ${shot}`);
 } finally {

@@ -799,9 +799,11 @@ input[type="range"]::-moz-range-thumb {
   display: block;
   font-family: var(--mono);
   font-size: 0.68rem;
+  line-height: 1.2;
   font-weight: 700;
   color: var(--amber);
-  min-height: 1.2em;
+  height: 1.2em;
+  overflow: hidden;
 }
 
 .cell.ptr {
